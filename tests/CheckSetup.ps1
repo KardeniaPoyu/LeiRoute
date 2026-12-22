@@ -23,6 +23,18 @@ function Invoke-LeiRouteSetup([string]$operation, [string]$data = '') {
     if ($process.ExitCode -ne 0) { throw "$operation failed with code $($process.ExitCode)" }
 }
 
+function Assert-LeiRouteState([string]$expected) {
+    $status = Join-Path $root 'status.txt'
+    for ($try = 0; $try -lt 30; $try++) {
+        if ((Test-Path -LiteralPath $status) -and ((Get-Content -LiteralPath $status -TotalCount 1) -eq $expected)) {
+            Write-Output "Verified installed monitor state $expected."
+            return
+        }
+        Start-Sleep -Milliseconds 400
+    }
+    throw "The installed task did not report $expected."
+}
+
 # Reproduce the old registration and ownership layout, without downloading or
 # launching a previous binary. No game, relay, or active destination is used.
 New-Item -ItemType Directory -Path $root | Out-Null
@@ -40,9 +52,11 @@ if ($job.Actions.Count -ne 1 -or $job.Actions[0].Execute -ne $agent -or $job.Act
     throw 'Unexpected logon task'
 }
 Write-Output 'Verified migration and logon task.'
+Assert-LeiRouteState 'Idle'
 Invoke-LeiRouteSetup 'install' "LeiRoute/1`nProcess`nSample-TUN`n`n`nC:\Test\NoRunningBooster.exe"
 if (!(Test-Path -LiteralPath (Join-Path $root 'profile.txt'))) { throw 'Missing saved profile' }
 Write-Output 'Verified profile update.'
+Assert-LeiRouteState 'NoProcess'
 Invoke-LeiRouteSetup 'uninstall'
 if ((Test-Path -LiteralPath $root) -or (Get-ScheduledTask -TaskName 'LeiRoute' -ErrorAction SilentlyContinue)) {
     throw 'Incomplete uninstall'

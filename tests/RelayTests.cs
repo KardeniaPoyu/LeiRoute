@@ -100,6 +100,17 @@ namespace LeiRoute
             Feed(s, 21, Beat(1559));
             Feed(s, 22, "{'method':100008,'notify':36}");
             Check(s.Current(Live, Epoch.AddSeconds(22)) == null, "terminal event");
+            Feed(s, 23, "{'method':100006,'param':{'game_name':'Example Game','game_id':31827}}");
+            Feed(s, 24, Node(7557, 15257, "1.1.1.1"));
+            Feed(s, 25, Beat(7557));
+            Check(s.Current(Live, Epoch.AddSeconds(25)) == null, "ignore stale result from a previous game");
+            Feed(s, 26, "{'code':200,'method':100008,'notify':1,'data':{" +
+                "'game_id':31827,'acc_result':0,'speed_ip':'8.8.4.4'}}");
+            Feed(s, 27, Beat(31827));
+            Check(s.Current(Live, Epoch.AddSeconds(27)).Address.ToString() == "8.8.4.4", "no area or title required");
+            Feed(s, 28, Node(0, 999, "1.1.1.1"));
+            Feed(s, 29, Beat(0));
+            Check(s.Current(Live, Epoch.AddSeconds(29)) == null, "invalid game id");
         }
     }
 }

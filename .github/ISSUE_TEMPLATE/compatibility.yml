@@ -1,0 +1,37 @@
+name: 兼容性与故障报告
+description: 反馈 TUN、加速器、切换节点或安装问题
+body:
+  - type: markdown
+    attributes:
+      value: 请勿粘贴原始日志、账号、真实 IP、订阅链接或包含用户名的完整路径。
+  - type: input
+    id: version
+    attributes:
+      label: LeiRoute 与 Windows 版本
+      placeholder: LeiRoute v1.1.0 / Windows 11 x64
+    validations:
+      required: true
+  - type: input
+    id: clients
+    attributes:
+      label: 代理客户端、加速器及版本
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: 节点来源
+      options:
+        - 加速器进程
+        - 雷神日志
+        - 固定 IP
+        - 尚未安装或其他
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 复现步骤和面板状态
+      description: 说明预期结果与实际结果，以及首次加速、切换线路或重启后是否有区别。
+    validations:
+      required: true

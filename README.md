@@ -1,55 +1,81 @@
-# LeiRoute
+<p align="center">
+  <img src="docs/logo.svg" alt="" width="84" height="84">
+</p>
+<h1 align="center">LeiRoute</h1>
+<p align="center"><strong>让游戏加速器和 TUN 代理在 Windows 上一起工作。</strong></p>
 
-在 Windows 上同时用 **NekoBox TUN** 和 **雷神加速器** 玩 VALORANT 国际服。登录后自动运行，切换日服、港服或同区节点时，自动更新雷神节点的直连路由。
+<p align="center">
+  <a href="https://github.com/KardeniaPoyu/LeiRoute/releases/latest"><img src="https://img.shields.io/github/v/release/KardeniaPoyu/LeiRoute?color=00796b" alt="Latest release"></a>
+  <a href="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml"><img src="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml/badge.svg?branch=main" alt="Build and release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4" alt="Windows 10 and 11 x64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-006859" alt="MIT license"></a>
+</p>
+<p align="center">
+  <strong><a href="https://github.com/KardeniaPoyu/LeiRoute/releases/latest/download/LeiRoute.exe">下载 Windows 版</a></strong> ·
+  <a href="https://github.com/KardeniaPoyu/LeiRoute/releases">更新日志</a> ·
+  <a href="docs/guide.md">使用指南</a> ·
+  <a href="https://github.com/KardeniaPoyu/LeiRoute/issues">反馈问题</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-**[下载 Windows x64 版](https://github.com/KardeniaPoyu/LeiRoute/releases/latest/download/LeiRoute.exe)** · [所有版本和校验文件](https://github.com/KardeniaPoyu/LeiRoute/releases) · [MIT 许可证](LICENSE)
+开启 TUN 后，游戏加速器发往中转节点的流量也可能走代理，多绕一程。LeiRoute 会让这些节点通过 Wi-Fi 或有线网卡直连，其他目的地址沿用原来的路由。
 
-![LeiRoute 控制面板，显示日服节点已直连](docs/panel.png)
+**安装一次，登录自启。** 切换区服或线路时，自动模式会跟随新节点。你可以继续用原来的代理、加速器和游戏客户端。
 
-## 开始使用
+<p align="center">
+  <img src="docs/panel.png" width="560" alt="LeiRoute 控制面板示例，选择 TUN 网卡和加速器进程">
+</p>
 
-1. 在 Windows 10 或 11 x64 上打开 `LeiRoute.exe`，点击「安装并启用」。当前 Windows 账户需要管理员权限。可执行文件未签名，也可以自行编译。
-2. 保持 NekoBox 的 TUN 模式开启。建议游戏期间取消「系统代理」。打开雷神，选择 VALORANT 和要玩的区服，开始加速。
-3. 等雷神完成选线并开始计时。再次打开控制面板，看到「自动分流已生效」或「节点已直连」就可以关掉面板，后台会继续运行。
+## 快速开始
 
-下次登录无需重开面板。照常在雷神切换区服即可。为避免游戏掉线，请在大厅里换线。程序不会启动游戏、登录账号、开通雷神时长或替你选服。
+1. 在 Windows 10 / 11 x64 上打开 [LeiRoute.exe](https://github.com/KardeniaPoyu/LeiRoute/releases/latest/download/LeiRoute.exe)。需要 .NET Framework 4.8 和当前账户的管理员权限。
+2. 打开代理的 TUN 模式。保留「自动识别常用 TUN 网卡」，或从下拉列表选择代理使用的虚拟网卡。
+3. 按下表选择一种节点来源，点击 **安装并启用**。在加速器里开始加速，回到面板查看状态。
 
-### 怎样判断有没有生效
+| 你在用什么 | 节点来源 | 首次设置 |
+| --- | --- | --- |
+| UU、迅游、奇游等其他加速器 | **加速器进程** | 添加负责收发流量的 `.exe`。默认跟随持续通信的高端口 UDP，已知中转端口时可指定 TCP / UDP 端口。 |
+| 雷神 Windows 客户端 | **雷神日志** | 直接开始加速。按成功记录与心跳识别当前节点，无需填写游戏、区服或 IP。 |
+| 已知节点地址，或进程无法识别 | **固定 IP** | 填写 1–8 个公网 IPv4，用换行或逗号分隔。地址变化后需要手动更新。 |
 
-| 面板状态 | 含义 |
+面板显示 **自动分流已生效** 或 **节点已直连** 后即可关闭。实际延迟请在游戏内查看。从 v1.0 升级时，打开新版点击 **升级并应用**，无需先卸载。
+
+> [!IMPORTANT]
+> 直连规则按目标 IP 对整台电脑生效。其他应用访问同一 IP 时也会直连。进程模式根据通信特征推断节点，可能漏判或误判。只选择你信任的加速器程序。
+
+## 兼容性
+
+| 组件 | 支持范围 |
 | --- | --- |
-| 已就绪 | 后台已运行，正在等待雷神提供有效的 VALORANT 节点和心跳。 |
-| 自动分流已生效 | 已为当前雷神节点建立一条临时直连路由。 |
-| 节点已直连 | Windows 已通过物理网卡访问该节点，原路由会保留。 |
-| 等待连接 / 路由冲突 | 检查 `neko-tun`、物理网卡、其他 VPN 或已有路由策略。程序遇到冲突会放弃改动。 |
-| 分流异常 / 自动分流未运行 | 确认雷神和当前 Windows 账户正在同一桌面会话运行。需要时可点「修复安装」。 |
+| TUN 代理 | 可识别 `neko-tun`、`Mihomo`、`Meta`、`singbox_tun`、`xray_tun` 等常见名称，也可指定自定义网卡。 |
+| 游戏与区服 | 不维护游戏、地区或节点白名单。是否生效取决于能否识别真实的中转 IPv4。 |
+| 网络 | 支持物理 Wi-Fi / 以太网出口和常见的完整 IPv4 默认路由。最多同时管理 8 个节点。 |
+| 验证范围 | 已在 NekoBox 与雷神环境核对日志和路由识别。进程模式通过 Windows 本地 UDP / TCP 测试，尚未逐款实测上述其他加速器。 |
 
-请在游戏大厅查看东京或香港服务器延迟。雷神显示的本地网络延迟只覆盖部分路径。分流效果也受 Wi-Fi、运营商和雷神节点影响。
+仅使用系统代理、IPv6 节点、完全由驱动转发的流量，或没有可用物理默认网关的环境，可能无法使用。详见 [兼容条件与排障](docs/guide.md)。
 
-## 原理与范围
+## 工作原理
 
-- 后台约每 4 秒检查一次。通过当前用户会话中运行的 `leigod.exe` 找到安装目录，增量读取 `resources/llogs/socket-*.log`，验证进程、加速结果、游戏和最近 90 秒内的心跳。换线后需要等待新的加速记录。
-- 当目标的实际默认路由经过 `neko-tun` 时，使用 Windows IP Helper 为这一个雷神公网 IPv4 地址建立临时 `/32` 路由。优先选择路由和接口度量值之和较低的物理 WLAN 或以太网。其他程序访问同一 IP 也会走这条路由。
-- 遇到同优先级的物理出口、其他 VPN 或已有专用路由时保留原配置。切换或停止加速后清理自己创建的路由。临时路由有效期为 150 秒，使用中定期续期。之前手动添加的路由仍由用户管理。
-- 工具不修改 NekoBox 配置、默认网关、DNS 或防火墙。需要登录器也直连时，可在 NekoBox「首选项 → Tun 设置 → 绕过进程名」中按行加入 `Riot Client.exe`、`RiotClientServices.exe`、`VALORANT.exe`、`VALORANT-Win64-Shipping.exe`、`leigod.exe` 和 `leishenSdk.exe`。该列表适用于未开启白名单模式的配置。
-- 当前适配 NekoBox for PC 的 `neko-tun` 默认 IPv4 路由、雷神 Windows 客户端的 VALORANT 日服和港服记录。明确匹配 VALORANT 的其他区域可能显示通用名称。客户端更新、更名、日志格式变化、非本地安装盘、IPv6 或其他 TUN 实现可能需要额外适配。
+LeiRoute 每隔约 4 秒检查节点和 Windows 路由。只有当 TUN 正在接管目标地址时，才会为它添加一条经物理网卡的临时 `/32` 路由。节点变化后，程序只清理自己创建的条目。遇到其他 VPN 或专用路由冲突时，保留现有设置。
 
-## 权限、隐私和卸载
-
-安装时将后台程序复制到 `%ProgramFiles%\LeiRoute`，注册当前用户登录时运行的计划任务 `LeiRoute - VALORANT`，使用当前账户可用的最高权限管理路由。仅限已登录的该账户运行。控制面板自身按普通权限打开。
-
-不上传日志、不记录代理订阅、不采集遥测。安装目录包含后台程序、安装账户标识和简短状态文件。提交问题时请只描述现象和版本，避免上传原始日志或账号信息。
-
-要卸载，请重新打开下载的 `LeiRoute.exe` 并点击「卸载」。这会停止后台任务并移除本工具安装的文件和计划任务。后台进程异常终止后，临时路由会随有效期结束而失效。
+- 不修改代理配置、DNS、防火墙或默认网关，不安装网络驱动。
+- 进程模式使用 Windows 网络事件中的连接信息，不读取数据包内容。设置保存在本机，不上传日志或遥测。
+- 如需移除程序，打开 `LeiRoute.exe` 点击 **卸载**。关闭面板本身不会停止分流。
 
 ## 从源码构建
 
-在安装 .NET Framework 4.8 的 Windows x64 上，从仓库根目录运行以下命令。无需 NuGet 包。
+在 Windows x64 命令提示符中运行以下命令。使用系统自带的 .NET Framework C# 编译器，无需 NuGet。
 
 ```bat
+git clone https://github.com/KardeniaPoyu/LeiRoute.git
+cd LeiRoute
 build.cmd
 ```
 
-构建输出为 `build\LeiRoute.exe`。构建脚本会运行日志识别和模拟路由表测试，测试不会修改系统路由。发布版本的下载文件附有 SHA-256 校验值。
+构建脚本会执行离线测试，输出 `build\LeiRoute.exe`。发布文件未签名，可在 [Releases](https://github.com/KardeniaPoyu/LeiRoute/releases) 下载 SHA-256 校验文件。
 
-LeiRoute 是独立社区项目，与 Riot Games、雷神和 NekoBox 无隶属关系。
+## 参与项目
+
+欢迎提交兼容性报告、修复或新的节点识别方式。请先阅读 [贡献指南](CONTRIBUTING.md)，提交问题时不要附原始日志、订阅链接或真实节点地址。
+
+[MIT License](LICENSE) · LeiRoute 是独立社区项目，与所提及的游戏、加速器和代理客户端无隶属关系。

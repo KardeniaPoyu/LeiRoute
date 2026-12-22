@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Reflection;
@@ -71,26 +70,26 @@ namespace LeiRoute {
                     NetworkEvents.Recover();
                     using (var routes = new RoutePool(profile.Adapter))
                     using (var activity = new ActivitySource(profile)) {
-                    while (!File.Exists(Setup.StopFile)) {
-                        try {
-                            string idle = "Idle", summary;
-                            IPAddress[] targets;
-                            if (profile.Mode == Source.Process) targets = activity.Read(out idle);
-                            else if (profile.Mode == Source.Addresses) targets = profile.Addresses;
-                            else {
-                                Relay relay = Relay.Detect();
-                                targets = relay == null ? new IPAddress[0] : new[] { relay.Address };
+                        while (!File.Exists(Setup.StopFile)) {
+                            try {
+                                string idle = "Idle", summary;
+                                IPAddress[] targets;
+                                if (profile.Mode == Source.Process) targets = activity.Read(out idle);
+                                else if (profile.Mode == Source.Addresses) targets = profile.Addresses;
+                                else {
+                                    Relay relay = Relay.Detect();
+                                    targets = relay == null ? new IPAddress[0] : new[] { relay.Address };
+                                }
+                                string state = routes.Update(targets, out summary);
+                                Report(state == "Idle" ? idle : state, summary);
+                            } catch (Exception) {
+                                // A short file lock must not tear down a working connection.
+                                // The finite lifetime of new routes bounds prolonged failures.
+                                Report("Error", "");
                             }
-                            string state = routes.Update(targets, out summary);
-                            Report(state == "Idle" ? idle : state, summary);
-                        } catch (Exception) {
-                            // A short file lock must not tear down a working connection.
-                            // The finite lifetime of new routes bounds prolonged failures.
-                            Report("Error", "");
+                            Thread.Sleep(4000);
                         }
-                        Thread.Sleep(4000);
-                    }
-                    return 0;
+                        return 0;
                     }
                 }
             } catch { return 1; }

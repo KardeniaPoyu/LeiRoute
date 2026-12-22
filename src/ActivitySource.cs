@@ -81,10 +81,22 @@ namespace LeiRoute
 
         internal TrafficWindow(int[] ports) { this.ports = new HashSet<int>(ports); }
 
-        struct Endpoint
+        struct Endpoint : IEquatable<Endpoint>
         {
             internal int Pid, Port;
             internal uint Ip;
+            public bool Equals(Endpoint other)
+            {
+                return Ip == other.Ip && Pid == other.Pid && Port == other.Port;
+            }
+            public override bool Equals(object other)
+            {
+                return other is Endpoint && Equals((Endpoint)other);
+            }
+            public override int GetHashCode()
+            {
+                return unchecked((((int)Ip * 397) ^ Pid) * 397 ^ Port);
+            }
         }
 
         sealed class Count
