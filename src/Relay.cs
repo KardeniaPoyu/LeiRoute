@@ -16,12 +16,10 @@ namespace LeiRoute
     // A relay is a validated observation. It is never read from a command line.
     internal sealed class Relay
     {
-        public string Region { get; private set; }
         public IPAddress Address { get; private set; }
 
-        private Relay(string region, IPAddress address)
+        private Relay(IPAddress address)
         {
-            Region = region;
             Address = address;
         }
 
@@ -66,9 +64,9 @@ namespace LeiRoute
                 try
                 {
                     if (process.SessionId != session) continue;
-                    var executable = process.MainModule.FileName;
-                    if (!Path.GetFileName(executable).Equals("leigod.exe", StringComparison.OrdinalIgnoreCase)
-                        || executable.StartsWith(@"\\", StringComparison.Ordinal)) continue;
+                    var executable = ProcessImage.LocalPath(process);
+                    if (executable == null || !Path.GetFileName(executable).Equals(
+                        "leigod.exe", StringComparison.OrdinalIgnoreCase)) continue;
                     var root = Path.GetDirectoryName(executable);
                     if (new DriveInfo(Path.GetPathRoot(root)).DriveType != DriveType.Fixed) continue;
                     var resources = Path.Combine(root, "resources");
@@ -109,8 +107,6 @@ namespace LeiRoute
         private sealed class Request
         {
             [DataMember(Name = "game_id")] public int Game { get; set; }
-            [DataMember(Name = "game_name")] public string Name { get; set; }
-            [DataMember(Name = "area_id")] public int Area { get; set; }
         }
 
         [DataContract]
@@ -118,7 +114,6 @@ namespace LeiRoute
         {
             [DataMember(Name = "game_id")] public int Game { get; set; }
             [DataMember(Name = "acc_result")] public int? Success { get; set; }
-            [DataMember(Name = "first_area_text")] public string Area { get; set; }
             [DataMember(Name = "speed_ip")] public string Ip { get; set; }
             [DataMember(Name = "line_delay")] public int? Delay { get; set; }
         }
@@ -128,23 +123,14 @@ namespace LeiRoute
             IPAddress ip;
             if (String.IsNullOrEmpty(text) || text.Length > 15 || !IPAddress.TryParse(text, out ip)
                 || ip.ToString() != text) return null;
-            var b = ip.GetAddressBytes();
-            if (b.Length != 4 || b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224
-                || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
-                || (b[0] == 169 && b[1] == 254)
-                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
-                || (b[0] == 192 && (b[1] == 168 || (b[1] == 0 && (b[2] == 0 || b[2] == 2))
-                                     || (b[1] == 88 && b[2] == 99)))
-                || (b[0] == 198 && (b[1] == 18 || b[1] == 19 || (b[1] == 51 && b[2] == 100)))
-                || (b[0] == 203 && b[1] == 0 && b[2] == 113)) return null;
-            return ip;
+            return Route.IsPublicIPv4(ip) ? ip : null;
         }
 
         internal sealed class Session
         {
             private readonly DataContractJsonSerializer decoder = new DataContractJsonSerializer(typeof(Packet));
             private Relay candidate;
-            private int pid, game, requestedGame, requestedArea;
+            private int pid, game, requestedGame;
             private DateTime started, nodeTime, heartbeat, last;
 
             internal Relay Current(Dictionary<int, DateTime> live, DateTime now)
@@ -191,13 +177,9 @@ namespace LeiRoute
                     if (packet.Method == 100006 && packet.Param == null) return; // start acknowledgement
                     pid = id;
                     started = launch;
-                    requestedGame = requestedArea = 0;
+                    requestedGame = 0;
                     if (packet.Method == 100006 && packet.Param != null)
-                    {
-                        requestedGame = String.Equals(packet.Param.Name, "Valorant",
-                            StringComparison.OrdinalIgnoreCase) ? packet.Param.Game : -1;
-                        requestedArea = packet.Param.Area;
-                    }
+                        requestedGame = packet.Param.Game;
                     return;
                 }
                 var data = packet.Data;
@@ -205,23 +187,15 @@ namespace LeiRoute
                 {
                     last = when;
                     candidate = null;
-                    if (data == null || data.Success != 0 || packet.Code != 200
-                        || (data.Game != 1559 && data.Game != 7557)) return;
-                    int area;
-                    if (!Int32.TryParse(data.Area, NumberStyles.None, CultureInfo.InvariantCulture, out area)
-                        || area <= 0) return;
+                    // Any game or region can supply a relay. A successful result
+                    // and a live heartbeat for that same game are both required.
+                    if (data == null || data.Success != 0 || packet.Code != 200 || data.Game <= 0) return;
                     var ip = PublicAddress(data.Ip);
                     if (ip == null) return;
                     var sameRequest = id == pid && started == launch && requestedGame != 0;
                     if (sameRequest && requestedGame != data.Game) return;
-                    string region;
-                    if ((data.Game == 1559 && area == 2552) || (data.Game == 7557 && area == 15259))
-                        region = "日服";
-                    else if (data.Game == 7557 && area == 15257) region = "中国港服";
-                    else if (sameRequest && requestedArea == area) region = "VALORANT";
-                    else return;
-                    if (!sameRequest) requestedGame = requestedArea = 0;
-                    candidate = new Relay(region, ip);
+                    requestedGame = 0;
+                    candidate = new Relay(ip);
                     game = data.Game;
                     pid = id;
                     started = launch;

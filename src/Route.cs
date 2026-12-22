@@ -19,7 +19,8 @@ namespace LeiRoute
         private readonly Stopwatch renewed = new Stopwatch();
         private Row? owned;
 
-        public Route() : this(new WindowsTable()) { }
+        public Route() : this(new WindowsTable("")) { }
+        internal Route(string adapter) : this(new WindowsTable(adapter)) { }
         internal Route(ITable table) { this.table = table; }
 
         public string Sync(IPAddress target, bool dryRun)
@@ -113,7 +114,7 @@ namespace LeiRoute
             catch (Win32Exception) { /* The finite lease also covers abrupt shutdown. */ }
         }
 
-        private static bool IsPublicIPv4(IPAddress address)
+        internal static bool IsPublicIPv4(IPAddress address)
         {
             if (address.AddressFamily != AddressFamily.InterNetwork) return false;
             byte[] b = address.GetAddressBytes();
@@ -126,7 +127,33 @@ namespace LeiRoute
                 || (a == 203 && s == 0 && t == 113));
         }
 
-        internal enum Kind { Down, Physical, Neko, Other }
+        internal enum Kind { Down, Physical, Tunnel, Other }
+
+        internal static bool IsVirtualAdapter(System.Net.NetworkInformation.NetworkInterface nic)
+        {
+            try
+            {
+                var ip = nic.GetIPProperties().GetIPv4Properties();
+                return ip != null && WindowsTable.IsVirtual((uint)ip.Index);
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException) { return false; }
+        }
+
+        // Exact aliases only. A custom selection replaces automatic recognition.
+        internal static bool MatchesTunnel(string alias, string selected)
+        {
+            if (String.IsNullOrWhiteSpace(alias)) return false;
+            if (!String.IsNullOrEmpty(selected))
+                return String.Equals(alias, selected, StringComparison.OrdinalIgnoreCase);
+            switch (alias.ToLowerInvariant())
+            {
+                case "neko-tun": case "nekoray": case "nekobox":
+                case "singbox_tun": case "sing-box": case "sing-tun": case "singbox":
+                case "xray_tun": case "xray-tun":
+                case "mihomo": case "meta": case "clash": case "clash.meta": return true;
+                default: return false;
+            }
+        }
 
         internal struct Link
         {
@@ -138,7 +165,25 @@ namespace LeiRoute
         {
             internal Row Best;
             internal readonly List<Row> Covering = new List<Row>();
+            internal readonly List<Row> SplitRoutes = new List<Row>();
             internal readonly Dictionary<uint, Link> Links = new Dictionary<uint, Link>();
+
+            // A pair of /1s (or a complete set of /2s or /3s) is a split
+            // default. A single policy subnet on a tunnel is not.
+            private bool DefaultLike(Row row)
+            {
+                if (row.Prefix == 0) return true;
+                if (row.Prefix > 3) return false;
+                int bits = 0;
+                foreach (Row part in SplitRoutes)
+                {
+                    if (part.Family != 2 || part.Index != row.Index || part.Luid != row.Luid ||
+                        part.Valid == 0 || part.Prefix != row.Prefix) continue;
+                    uint n = (uint)IPAddress.NetworkToHostOrder((int)part.Destination);
+                    bits |= 1 << (int)(n >> (32 - row.Prefix));
+                }
+                return bits == (1 << (1 << row.Prefix)) - 1;
+            }
 
             internal string Choose(Row? skip, out Row physical)
             {
@@ -149,9 +194,11 @@ namespace LeiRoute
                 if (!skip.HasValue)
                 {
                     if (actual.Kind == Kind.Physical) return "Direct";
-                    if (actual.Kind != Kind.Neko || Best.Prefix != 0) return "Conflict";
+                    if (actual.Kind != Kind.Tunnel || !DefaultLike(Best)) return "Conflict";
                 }
                 ulong tunCost = ulong.MaxValue, cost = ulong.MaxValue;
+                uint tunnel = 0;
+                bool split = false;
                 bool ambiguous = false;
                 foreach (Row row in Covering)
                 {
@@ -159,9 +206,15 @@ namespace LeiRoute
                     Link link = Links[row.Index];
                     if (link.Kind == Kind.Down || row.Valid == 0) continue;
                     // A competing VPN, host route or matching subnet vetoes creation.
-                    if (row.Prefix != 0 || link.Kind == Kind.Other) return "Conflict";
                     ulong total = (ulong)link.Metric + row.Metric;
-                    if (link.Kind == Kind.Neko) tunCost = Math.Min(tunCost, total);
+                    if (link.Kind == Kind.Tunnel)
+                    {
+                        if (!DefaultLike(row) || (tunnel != 0 && tunnel != row.Index)) return "Conflict";
+                        tunnel = row.Index;
+                        split |= row.Prefix > 0;
+                        tunCost = Math.Min(tunCost, total);
+                    }
+                    else if (row.Prefix != 0 || link.Kind == Kind.Other) return "Conflict";
                     else if (link.Kind == Kind.Physical && row.Gateway != 0 && row.HopFamily == 2)
                     {
                         if (total < cost) { cost = total; physical = row; ambiguous = false; }
@@ -169,7 +222,7 @@ namespace LeiRoute
                     }
                 }
                 if (tunCost == ulong.MaxValue || cost == ulong.MaxValue) return "Waiting";
-                if (ambiguous || tunCost > cost) return "Conflict";
+                if (ambiguous || (!split && tunCost > cost)) return "Conflict";
                 return "Needed";
             }
         }
@@ -223,6 +276,9 @@ namespace LeiRoute
 
         private sealed class WindowsTable : ITable
         {
+            private readonly string adapter;
+            internal WindowsTable(string adapter) { this.adapter = adapter; }
+
             [StructLayout(LayoutKind.Explicit, Size = 28)]
             private struct Address
             {
@@ -234,6 +290,7 @@ namespace LeiRoute
             private struct IfRow // MIB_IF_ROW2
             {
                 [FieldOffset(0)] internal ulong Luid;
+                [FieldOffset(8)] internal uint Index;
                 [FieldOffset(1128)] internal uint Type;
                 [FieldOffset(1132)] internal uint TunnelType;
                 [FieldOffset(1152)] internal byte Flags;
@@ -266,7 +323,18 @@ namespace LeiRoute
             private static void Check(int code) { if (code != 0) throw new Win32Exception(code); }
             private static bool Missing(int code) { return code == 1168 || code == 2; }
 
-            private static Link ReadLink(ulong luid)
+            internal static bool IsVirtual(uint index)
+            {
+                var link = new IfRow { Index = index };
+                return GetIfEntry2(ref link) == 0 && Virtual(link);
+            }
+
+            static bool Virtual(IfRow link)
+            {
+                return (link.Flags & 3) == 0 && (link.Type == 53 || link.Type == 131 || link.Type == 6);
+            }
+
+            private Link ReadLink(ulong luid)
             {
                 IfRow link = new IfRow { Luid = luid };
                 Check(GetIfEntry2(ref link));
@@ -277,11 +345,11 @@ namespace LeiRoute
                 Kind kind = Kind.Other;
                 if ((link.Flags & 3) == 1 && link.TunnelType == 0 && (link.Type == 6 || link.Type == 71))
                     kind = Kind.Physical; // Hardware, not filter; Ethernet or IEEE 802.11
-                else if (link.Type == 53 || link.Type == 131)
+                else if (Virtual(link))
                 {
                     StringBuilder name = new StringBuilder(257);
                     Check(ConvertInterfaceLuidToAlias(ref luid, name, (UIntPtr)257));
-                    if (name.ToString().Equals("neko-tun", StringComparison.OrdinalIgnoreCase)) kind = Kind.Neko;
+                    if (MatchesTunnel(name.ToString(), adapter)) kind = Kind.Tunnel;
                 }
                 return new Link { Kind = kind, Metric = ip.Metric };
             }
@@ -304,6 +372,7 @@ namespace LeiRoute
                         // MIB_IPFORWARD_TABLE2.Table starts at the 8-byte aligned offset.
                         IntPtr entry = IntPtr.Add(buffer, checked(8 + i * stride));
                         Row row = (Row)Marshal.PtrToStructure(entry, typeof(Row));
+                        if (row.Prefix >= 1 && row.Prefix <= 3) view.SplitRoutes.Add(row);
                         if (!row.Covers(ip)) continue;
                         if (!view.Links.ContainsKey(row.Index)) view.Links[row.Index] = ReadLink(row.Luid);
                         view.Covering.Add(row);

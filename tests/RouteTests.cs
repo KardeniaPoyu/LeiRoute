@@ -32,7 +32,7 @@ namespace LeiRoute
         {
             internal readonly List<Row> Rows = new List<Row> { Default(1, 0), Default(2, 0) };
             internal readonly Dictionary<uint, Link> Links = new Dictionary<uint, Link> {
-                { 1, new Link { Kind = Kind.Neko } },
+                { 1, new Link { Kind = Kind.Tunnel } },
                 { 2, new Link { Kind = Kind.Physical, Metric = 30 } },
                 { 3, new Link { Kind = Kind.Physical, Metric = 10 } },
                 { 4, new Link { Kind = Kind.Other, Metric = 80 } }
@@ -45,6 +45,7 @@ namespace LeiRoute
                 ulong bestCost = ulong.MaxValue;
                 foreach (Row r in Rows)
                 {
+                    if (r.Prefix >= 1 && r.Prefix <= 3) result.SplitRoutes.Add(r);
                     if (!r.Covers(ip)) continue;
                     Link link = Links[r.Index];
                     result.Links[r.Index] = link;
@@ -69,7 +70,7 @@ namespace LeiRoute
                 Require(row.Prefix == 32 && row.Valid == Route.LeaseSeconds && row.Preferred == row.Valid,
                         "only a leased /32 may be created");
                 if (Reject) throw new Win32Exception(5);
-                Require(!Rows.Exists(r => r.Prefix == 32), "no second lease or overwrite");
+                Require(!Rows.Exists(r => r.Prefix == 32 && r.Destination == row.Destination), "no overwrite");
                 Rows.Add(row);
                 ++Adds;
             }
@@ -152,6 +153,75 @@ namespace LeiRoute
             t.Rows.RemoveAt(1);
             using (var route = new Route(t))
                 Require(route.Sync(A, false) == "Waiting" && t.Adds == 0, "no physical network");
+            TestTunnels();
+            TestPool();
+        }
+
+        static void TestTunnels()
+        {
+            foreach (string alias in new[] { "neko-tun", "Mihomo", "Meta", "CLASH", "Clash.Meta",
+                "singbox_tun", "sing-box", "sing-tun", "xray_tun" })
+            {
+                Require(Route.MatchesTunnel(alias, ""), "known tunnel " + alias);
+                Require(!Route.MatchesTunnel(alias, "My Device"), "explicit override");
+            }
+            Require(!Route.MatchesTunnel("Office VPN", ""), "unknown VPN protected");
+            Require(!Route.MatchesTunnel("Not-Mihomo", ""), "exact alias");
+            Require(Route.MatchesTunnel("自定义 Tun", "自定义 TUN"), "selected tunnel");
+
+            for (int bits = 1; bits <= 3; ++bits)
+            {
+                var t = new FakeTable();
+                t.Rows.RemoveAt(0);
+                for (int i = 0; i < (1 << bits); i++)
+                {
+                    Row part = Default(1, 90);
+                    part.Prefix = (byte)bits;
+                    part.Destination = (uint)IPAddress.HostToNetworkOrder(i << (32 - bits));
+                    t.Rows.Add(part);
+                }
+                using (var route = new Route(t))
+                {
+                    Require(route.Sync(A, false) == "Active", "split default beats physical cost");
+                    Require(route.Sync(IPAddress.Parse("210.1.2.3"), true) == "Needed", "upper half of split");
+                    var companion = t.Rows[1 << bits];
+                    t.Rows.RemoveAt(1 << bits);
+                    Require(route.Sync(A, false) == "Conflict" && t.Deletes == 1, "incomplete split");
+                    companion.Index = 4;
+                    t.Rows.Add(companion);
+                    Require(route.Sync(A, false) == "Conflict", "companion on wrong adapter");
+                }
+            }
+            var both = new FakeTable();
+            both.Links[4] = new Link { Kind = Kind.Tunnel, Metric = 15 };
+            both.Rows.Add(Default(4, 0));
+            using (var route = new Route(both))
+                Require(route.Sync(A, false) == "Conflict", "two active tunnel defaults");
+        }
+
+        static void TestPool()
+        {
+            var t = new FakeTable();
+            string summary;
+            using (var pool = new RoutePool(() => new Route(t)))
+            {
+                Require(pool.Update(new[] { A, B, B }, out summary) == "Active" &&
+                    t.Adds == 2 && summary.Contains("2 / 2"), "deduplicated simultaneous nodes");
+                Require(pool.Update(new[] { B }, out summary) == "Active" && t.Deletes == 1 &&
+                    t.Adds == 2 && t.Rows[2].Destination == Raw(B), "keep unrelated node on switch");
+                t.Reject = true;
+                Require(pool.Update(new[] { A, B }, out summary) == "Partial" && t.Deletes == 1,
+                    "one failed create leaves other lease");
+                t.Reject = false;
+                var many = new List<IPAddress>();
+                for (int i = 1; i <= Profile.MaxTargets + 1; ++i) many.Add(IPAddress.Parse("9.9.9." + i));
+                Require(pool.Update(many, out summary) == "Overflow" && t.Rows.Count == 2, "cap");
+                many.RemoveAt(0);
+                Require(pool.Update(many, out summary) == "Active" && t.Rows.Count == 10, "eight routes");
+                Require(pool.Update(new IPAddress[0], out summary) == "Idle" && t.Rows.Count == 2, "release all");
+                pool.Update(new[] { A, B }, out summary);
+            }
+            Require(t.Rows.Count == 2 && t.Adds == t.Deletes, "clean pool disposal");
         }
     }
 }
