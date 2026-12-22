@@ -19,41 +19,49 @@
 
 A system-wide TUN proxy can send game accelerator traffic through a second relay. LeiRoute identifies the accelerator’s relay addresses and routes them through your physical network adapter. Other destinations keep their existing routes.
 
-The monitor starts when you sign in. In either automatic mode, it follows relay changes when you switch games, regions or servers.
+**Automatic detection is on by default.** The monitor starts when you sign in and follows changes to the active TUN, game accelerator and relay. Either client can start first.
 
 <p align="center">
-  <img src="docs/panel-v1.1.png" width="560" alt="Example of the Chinese control panel with the process source selected">
+  <img src="docs/panel-v1.2.png" width="560" alt="First launch with a TUN adapter and game accelerator detected automatically">
 </p>
 
 ## Quick start
 
 1. Download [LeiRoute.exe](https://github.com/KardeniaPoyu/LeiRoute/releases/latest/download/LeiRoute.exe). You need Windows 10 or 11 x64, .NET Framework 4.8 and an administrator account. The binary is unsigned. [Releases](https://github.com/KardeniaPoyu/LeiRoute/releases) include SHA-256 checksums.
-2. Turn on TUN mode in your proxy client. In **TUN 网卡**, keep automatic detection or select the virtual adapter by its actual Windows name.
-3. Choose one source below, then click **安装并启用** (Install and enable). Approve the Windows prompt and start your accelerator.
+2. Click **安装并启用** (Install and enable) and approve the Windows prompt. You can close the panel.
+3. Enable TUN mode and start game acceleration as usual. The panel shows the adapter, accelerator and number of direct destinations. Check latency in the game.
 
-| Source in the Chinese UI | When to use it | What to enter |
-| --- | --- | --- |
-| 加速器进程 · Process | Your accelerator sends traffic from an identifiable executable | Use **添加程序** to select up to four executables. Leave the port field empty for UDP ports 1024 and above except 8080 and 8443. Enter specific comma-separated ports to restrict both UDP and TCP to those ports. |
-| 雷神日志 · LeiGod logs | You run the LeiGod Windows client | No extra configuration. A successful acceleration record and a matching heartbeat identify the current relay across games and regions. |
-| 固定 IP · Fixed addresses | You already know the relay addresses | Enter 1–8 public IPv4 addresses separated by commas or newlines. These rules stay active while the selected TUN handles the destination, even after you exit the accelerator. |
+**Upgrading** · v1.0 users can click **升级并应用** (Upgrade and apply). v1.1 users can click **启用自动识别** (Enable auto-detection) or upgrade with their existing configuration under **高级设置** (Advanced settings). Avoid changing routes during a match.
 
-**自动分流已生效** means LeiRoute installed a route. **节点已直连** means Windows already routes the target directly. You can close the panel once configured. To upgrade from v1.0, choose **升级并应用**. To remove the scheduled task and local settings, open the executable and choose **卸载**.
+## Automatic detection
+
+| Component | How detection works |
+| --- | --- |
+| TUN | Checks for an active virtual adapter with a complete IPv4 default route and a recognized name or driver description. Examples include `neko-tun`, `Mihomo`, `Meta`, `singbox_tun` and `xray_tun`. |
+| LeiGod | Prefers a successful acceleration record and a matching heartbeat. No game or region list is required. |
+| NetEase UU, Xunyou, Qiyou, Haitun and Tencent | Checks a candidate process name against its installation directory or product metadata. Sustained high-port UDP traffic identifies potential relay IPs. |
+| Other clients | Can recognize a registered main executable if its Chinese product title explicitly indicates a game accelerator and the running path and file metadata match. |
+
+Windows tests cover a demonstration client, local UDP/TCP traffic, host route lifetimes, installation and upgrades. Detection was checked with NekoBox and LeiGod. The other accelerator products have not been individually field-tested. Driver-only relays, IPv6 and HTTP proxies without TUN are outside the automatic mode’s scope.
 
 > [!IMPORTANT]
-> The routes apply to the entire PC. Any other application contacting the same IP will also use the physical adapter. Process detection is a heuristic. Select only trusted accelerator executables and narrow the ports when possible.
+> Routes apply to the entire PC. Other applications contacting the same IP also use the physical adapter. Process detection can miss or misidentify targets. Simultaneous matches from different activity-based clients pause automatic routing.
 
-## Compatibility
+## Advanced settings
 
-- Recognized adapter names include `neko-tun`, `Mihomo`, `Meta`, `singbox_tun` and `xray_tun`. Custom names are supported. Routing depends on the Windows adapter and route layout, not the frontend name.
-- LeiRoute supports one IPv4 TUN default route or complete sets of two /1, four /2 or eight /3 routes on a single adapter. It needs a physical Wi-Fi or Ethernet gateway. Conflicting routes are left untouched.
-- The process source uses Windows network send events. It looks for sustained traffic and retires idle targets. Driver-only relays, IPv6, HTTP proxies without TUN and shared service processes may not work reliably.
-- Log and route detection have been checked with NekoBox and LeiGod. Windows CI verifies UDP and TCP event handling on loopback. Other third-party accelerator clients have not been individually tested.
+Open **高级设置** if detection fails. Select the virtual adapter by name or choose one of the following options.
+
+- **指定进程** · Select up to four trusted executables. By default the monitor follows UDP ports 1024 and above except 8080 and 8443. Enter specific comma-separated ports to restrict both UDP and TCP to those ports.
+- **雷神日志** · Use only LeiGod session logs.
+- **固定 IP** · Enter up to eight public IPv4 addresses. They remain active even if the accelerator exits, as long as the selected tunnel handles those destinations.
+
+To remove the scheduled task and local configuration, choose **高级设置 → 卸载** (Advanced settings → Uninstall).
 
 ## How it works
 
 The monitor checks targets roughly every four seconds. It maintains up to eight temporary IPv4 host routes, renewing them while needed and removing only routes it created. A route expires after 150 seconds without renewal. The monitor never changes your default gateway, DNS, proxy settings or firewall.
 
-The process source filters network event metadata by the selected programs. LeiRoute does not read packet contents, upload logs, collect telemetry or install drivers. Configuration, including selected paths and fixed IPs, stays under `%ProgramFiles%\LeiRoute`.
+Automatic mode reads local installation records and candidate process metadata. Windows send events are filtered by the relevant accelerator processes. LeiRoute does not read packet contents, upload logs, collect telemetry or install drivers. Configuration, including selected paths and fixed IPs, stays under `%ProgramFiles%\LeiRoute`.
 
 ## Build and test
 

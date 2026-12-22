@@ -12,6 +12,7 @@
 
 | 改动 | 入口 | 对应测试 |
 | --- | --- | --- |
+| 自动识别和切换 | `src/ClientScanner.cs`、`src/Discovery.cs` | `tests/DiscoveryTests.cs`、`tests/WindowsSmoke.cs` |
 | 雷神记录与心跳 | `src/Relay.cs` | `tests/RelayTests.cs` |
 | 进程事件与筛选 | `src/NetworkEvents.cs`、`src/ActivitySource.cs` | `tests/ProfileTests.cs`、`tests/WindowsSmoke.cs` |
 | 网卡识别、冲突与路由生命周期 | `src/Route.cs`、`src/RoutePool.cs` | `tests/RouteTests.cs` |

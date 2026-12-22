@@ -423,6 +423,7 @@ namespace LeiRoute
                 }
                 int x = Math.Max(0, (viewport.Width - Math.Min(viewport.Width, Px(780))) / 2);
                 sheet.SetBounds(x, viewport.AutoScrollPosition.Y, width, height);
+                viewport.PerformLayout();
                 int right = footer.Width - x - margin;
                 advanced.SetBounds(x + margin, Px(19), Px(104), Px(38));
                 remove.SetBounds(advanced.Right + Px(10), Px(19), Px(74), Px(38));
