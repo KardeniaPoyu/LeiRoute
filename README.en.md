@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/KardeniaPoyu/LeiRoute/releases/latest"><img src="https://img.shields.io/github/v/release/KardeniaPoyu/LeiRoute?color=00796b" alt="Latest release"></a>
-  <a href="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml"><img src="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml/badge.svg?branch=main" alt="Build and release"></a>
+  <a href="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/KardeniaPoyu/LeiRoute/release.yml?branch=main&amp;label=build" alt="Build and release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4" alt="Windows 10 and 11 x64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-006859" alt="MIT license"></a>
 </p>
@@ -22,7 +22,7 @@ A system-wide TUN proxy can send game accelerator traffic through a second relay
 The monitor starts when you sign in. In either automatic mode, it follows relay changes when you switch games, regions or servers.
 
 <p align="center">
-  <img src="docs/panel.png" width="560" alt="Example of the Chinese control panel with the process source selected">
+  <img src="docs/panel-v1.1.png" width="560" alt="Example of the Chinese control panel with the process source selected">
 </p>
 
 ## Quick start

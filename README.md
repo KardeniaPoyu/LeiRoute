@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/KardeniaPoyu/LeiRoute/releases/latest"><img src="https://img.shields.io/github/v/release/KardeniaPoyu/LeiRoute?color=00796b" alt="Latest release"></a>
-  <a href="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml"><img src="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml/badge.svg?branch=main" alt="Build and release"></a>
+  <a href="https://github.com/KardeniaPoyu/LeiRoute/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/KardeniaPoyu/LeiRoute/release.yml?branch=main&amp;label=build" alt="Build and release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4" alt="Windows 10 and 11 x64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-006859" alt="MIT license"></a>
 </p>
@@ -23,7 +23,7 @@
 **安装一次，登录自启。** 切换区服或线路时，自动模式会跟随新节点。你可以继续用原来的代理、加速器和游戏客户端。
 
 <p align="center">
-  <img src="docs/panel.png" width="560" alt="LeiRoute 控制面板示例，选择 TUN 网卡和加速器进程">
+  <img src="docs/panel-v1.1.png" width="560" alt="LeiRoute 控制面板示例，选择 TUN 网卡和加速器进程">
 </p>
 
 ## 快速开始
