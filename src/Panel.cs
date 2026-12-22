@@ -31,8 +31,14 @@ namespace LeiRoute
         readonly Font wordmark = new Font("Segoe UI", 17f, FontStyle.Bold);
         readonly Label name, subtitle, state, detail, source, tunnel, hint, note, portLabel;
         readonly ComboBox adapter = new ComboBox();
-        readonly Button[] modes = new Button[3];
-        readonly Button install, remove, close, addApp, dropApp;
+        readonly Button[] modes = new Button[4];
+        readonly Button install, remove, close, addApp, dropApp, advanced;
+        readonly Label modeKey, modeValue, tunnelValue, clientValue;
+        readonly ClientScanner scanner = new ClientScanner();
+        readonly Size screen;
+        DateTime nextPreview;
+        Discovery preview;
+        bool expanded, quickAuto, done;
         readonly ListBox apps = new ListBox { HorizontalScrollbar = true, IntegralHeight = false };
         readonly TextBox ports = new TextBox { MaxLength = 100 };
         readonly TextBox addresses = new TextBox { Multiline = true, MaxLength = 512, ScrollBars = ScrollBars.Vertical };
@@ -75,7 +81,11 @@ namespace LeiRoute
             adapter.DropDown += delegate { Adapters(); };
             adapter.TextChanged += delegate { RefreshState(); };
             source = Caption(sheet, "节点来源", strong, Ink);
-            string[] labels = { "雷神日志", "加速器进程", "固定 IP" };
+            modeKey = Caption(sheet, "识别方式", strong, Ink);
+            modeValue = Caption(sheet, "", normal, Green);
+            tunnelValue = Caption(sheet, "", normal, Ink);
+            clientValue = Caption(sheet, "", normal, Ink);
+            string[] labels = { "自动识别", "雷神日志", "指定进程", "固定 IP" };
             for (int i = 0; i < modes.Length; ++i)
             {
                 Source option = (Source)i;
@@ -100,19 +110,30 @@ namespace LeiRoute
             portLabel = Caption(sheet, "指定端口", normal, Ink);
             addresses.TextChanged += delegate { RefreshState(); };
             ports.TextChanged += delegate { RefreshState(); };
-            note = Caption(sheet, "登录后自动运行。规则按 IP 生效，其他应用访问同一地址也会直连。", small, Muted);
+            note = Caption(sheet, "按目标 IP 分流，同一台电脑上的其他应用访问相同 IP 时也会直连。", small, Muted);
 
             footer.Height = Px(74);
             footer.Paint += delegate(object sender, PaintEventArgs e)
             {
                 using (Pen pen = new Pen(Border)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
             };
+            advanced = ActionButton(footer, "高级设置", false);
+            advanced.Click += delegate { ToggleAdvanced(); };
             install = ActionButton(footer, "安装并启用", true);
             remove = ActionButton(footer, "卸载", false);
             close = ActionButton(footer, "关闭", false);
             CancelButton = close;
             close.Click += delegate { Close(); };
-            install.Click += delegate { Request("install"); };
+            install.Click += delegate
+            {
+                if (done) { Close(); return; }
+                if (quickAuto)
+                {
+                    adapter.Text = Auto;
+                    SelectMode(Source.Auto);
+                }
+                Request("install");
+            };
             remove.Click += delegate
             {
                 if (MessageBox.Show(this, "停止分流并移除 LeiRoute 的计划任务和本地设置？",
@@ -120,11 +141,11 @@ namespace LeiRoute
                     MessageBoxDefaultButton.Button2) == DialogResult.Yes) Request("uninstall");
             };
 
-            Size screen = Screen.FromPoint(Cursor.Position).WorkingArea.Size;
+            screen = Screen.FromPoint(Cursor.Position).WorkingArea.Size;
             MinimumSize = SizeFromClientSize(new Size(Math.Min(Px(510), screen.Width - Px(24)),
                                                       Math.Min(Px(340), screen.Height - Px(56))));
             ClientSize = new Size(Math.Min(Px(624), screen.Width - Px(24)),
-                                  Math.Min(Px(558), screen.Height - Px(56)));
+                                  Math.Min(Px(472), screen.Height - Px(56)));
             viewport.Resize += delegate { Arrange(); };
             timer.Tick += delegate { RefreshState(); };
             Profile profile;
@@ -136,15 +157,23 @@ namespace LeiRoute
             ports.Text = String.Join(", ", profile.Ports);
             addresses.Text = String.Join(Environment.NewLine, profile.Addresses.Select(a => a.ToString()));
             ready = true;
-            Source initial = profile.Mode;
-            if (!Setup.Installed)
-            {
-                var clients = System.Diagnostics.Process.GetProcessesByName("leigod");
-                if (clients.Length == 0) initial = Source.Process;
-                foreach (var client in clients) client.Dispose();
-            }
-            SelectMode(initial);
+            SelectMode(profile.Mode);
             timer.Start();
+        }
+
+        void ToggleAdvanced()
+        {
+            expanded = !expanded;
+            advanced.Text = expanded ? "返回首页" : "高级设置";
+            if (WindowState == FormWindowState.Normal)
+            {
+                int target = Math.Min(Px(expanded ? 578 : 472), screen.Height - Px(56));
+                ClientSize = new Size(ClientSize.Width, target);
+                var bounds = Screen.FromControl(this).WorkingArea;
+                if (Bottom > bounds.Bottom) Top = Math.Max(bounds.Top, bounds.Bottom - Height);
+            }
+            viewport.AutoScrollPosition = Point.Empty;
+            SelectMode(mode);
         }
 
         void Adapters()
@@ -166,9 +195,14 @@ namespace LeiRoute
         void SelectMode(Source next)
         {
             mode = next;
+            nextPreview = DateTime.MinValue;
+            adapter.Visible = expanded;
+            source.Text = expanded ? "节点来源" : "加速器";
+            modeKey.Visible = modeValue.Visible = tunnelValue.Visible = clientValue.Visible = !expanded;
             for (int i = 0; i < modes.Length; ++i)
             {
                 Button b = modes[i];
+                b.Visible = expanded;
                 bool active = i == (int)mode;
                 b.BackColor = active ? Mint : Color.White;
                 b.ForeColor = active ? Green : Muted;
@@ -176,9 +210,11 @@ namespace LeiRoute
                 b.FlatAppearance.MouseOverBackColor = active ? Mint : Gray;
                 b.Font = active ? strong : normal;
             }
-            apps.Visible = ports.Visible = addApp.Visible = dropApp.Visible = portLabel.Visible = mode == Source.Process;
-            addresses.Visible = mode == Source.Addresses;
-            if (mode == Source.LeiGod)
+            apps.Visible = ports.Visible = addApp.Visible = dropApp.Visible = portLabel.Visible = expanded && mode == Source.Process;
+            addresses.Visible = expanded && mode == Source.Addresses;
+            if (mode == Source.Auto)
+                hint.Text = "照常打开 TUN 并开始加速。LeiRoute 会根据雷神日志或已识别加速器的网络事件跟随节点，切服和换线无需重新设置。";
+            else if (mode == Source.LeiGod)
                 hint.Text = "保持代理的 TUN 模式开启，在雷神里选择游戏并开始加速。切换游戏、区服或线路时，LeiRoute 会读取新的加速记录，自动更新直连路由。";
             else if (mode == Source.Process)
                 hint.Text = "选择负责加速的程序。根据网络事件推断节点，可能误判。端口留空时跟随高端口 UDP，填入后仅跟随指定端口的 TCP 和 UDP。";
@@ -247,11 +283,42 @@ namespace LeiRoute
                 {
                     string code = text.ReadLine(), message = text.ReadLine();
                     if (String.IsNullOrWhiteSpace(code) || message == null) return null;
-                    return new[] { code.Trim(), message.Trim() };
+                    return new[] { code.Trim(), message.Trim(), text.ReadLine() ?? "", text.ReadLine() ?? "" };
                 }
             }
             catch (IOException) { return null; }
             catch (UnauthorizedAccessException) { return null; }
+        }
+
+        void ShowDevices(string[] snapshot)
+        {
+            if (expanded) return;
+            string client = "", tun = "";
+            if (snapshot != null)
+            {
+                client = snapshot[2];
+                tun = snapshot[3];
+            }
+            else
+            {
+                if (DateTime.UtcNow >= nextPreview)
+                {
+                    nextPreview = DateTime.UtcNow.AddSeconds(3);
+                    try { preview = Discovery.Inspect(Current(), scanner); }
+                    catch { preview = null; }
+                }
+                if (preview != null)
+                {
+                    client = preview.Client;
+                    tun = preview.NetworkLabel;
+                }
+            }
+            modeValue.Text = mode == Source.Auto && (adapter.Text == Auto || adapter.Text.Trim() == "") ?
+                "自动识别" : modes[(int)mode].Text + " · 自定义";
+            clientValue.Text = client == "" ? "等待加速器启动" : client;
+            tunnelValue.Text = tun == "" ? "等待 TUN 开启" : tun;
+            clientValue.ForeColor = client == "" ? Muted : Ink;
+            tunnelValue.ForeColor = tun == "" ? Muted : Ink;
         }
 
         void RefreshState()
@@ -262,21 +329,29 @@ namespace LeiRoute
             bool starting = (DateTime.UtcNow - lastRequest).TotalSeconds < 12;
             bool changed;
             try { changed = saved != Current().Encode(); } catch { changed = true; }
+            ShowDevices(!legacy && !changed ? snapshot : null);
             string code = !installed ? "New" : damaged ? "Damaged" : legacy ? "Legacy" :
                 changed ? "Unsaved" : snapshot != null ? snapshot[0] : starting ? "Starting" : "Stopped";
             string message = snapshot == null ? "" : snapshot[1];
             string title;
             switch (code)
             {
-                case "New": title = "选择节点来源"; message = "安装需要管理员权限，关闭面板后分流会继续运行。"; break;
+                case "New":
+                    title = mode == Source.Auto ? "自动识别已就绪" : "准备启用自定义设置";
+                    message = "安装时需要管理员权限。下次登录会自动运行。";
+                    break;
                 case "Damaged": title = "配置读取失败"; message = "请重新选择设置并修复安装。"; break;
-                case "Legacy": title = "可升级至新版"; message = "应用后将替换旧任务。请在结束对局后升级。"; break;
+                case "Legacy": title = "可升级至新版"; message = "请在对局结束后升级。应用设置会重启后台分流。"; break;
                 case "Unsaved": title = "设置尚未应用"; message = "后台仍按原设置运行。请在结束对局后应用更改。"; break;
                 case "Starting": title = "正在启动"; message = "正在等待分流任务就绪。"; break;
                 case "Active": title = "自动分流已生效"; break;
                 case "Partial": title = "部分节点已直连"; break;
                 case "Direct": title = "节点已直连"; break;
                 case "Idle": case "NoProcess": title = "已就绪"; break;
+                case "NoClient": title = "等待加速器"; break;
+                case "NoTunnel": title = "等待 TUN 网卡"; break;
+                case "ManyTunnels": title = "发现多个代理出口"; break;
+                case "Multiple": title = "同时检测到多款加速器"; break;
                 case "Learning": title = "正在识别节点"; break;
                 case "Waiting": title = "等待连接"; break;
                 case "Overflow": title = "节点过多"; break;
@@ -286,15 +361,19 @@ namespace LeiRoute
                 default: title = "自动分流未运行"; message = "未收到最近的运行状态。可以尝试修复安装。";
                     code = "Stopped"; break;
             }
-            bool warning = new[] { "Stopped", "Error", "Conflict", "Overflow", "Unavailable", "Partial", "Damaged" }.Contains(code);
+            bool warning = new[] { "Stopped", "Error", "Conflict", "Overflow", "Unavailable", "Partial", "Damaged", "Multiple", "ManyTunnels" }.Contains(code);
             bool online = code == "Active" || code == "Direct" || code == "Idle" || code == "NoProcess";
             state.ForeColor = warning ? Color.FromArgb(145, 63, 19) : online ? Green : Ink;
             banner.BackColor = warning ? Color.FromArgb(255, 244, 230) : online ? Mint : Gray;
             state.Text = title;
             detail.Text = message;
-            install.Text = !installed ? "安装并启用" : legacy ? "升级并应用" :
+            bool custom = mode != Source.Auto || (adapter.Text != Auto && adapter.Text.Trim() != "");
+            quickAuto = !expanded && installed && !changed && custom && !damaged;
+            done = !expanded && installed && !legacy && !changed && !custom && !warning;
+            install.Text = done ? "完成" : quickAuto ? "启用自动识别" : !installed ? "安装并启用" : legacy ? "升级并应用" :
                 changed && !damaged ? "应用设置" : "修复安装";
-            remove.Visible = installed;
+            remove.Visible = expanded && installed;
+            close.Visible = !done;
             addApp.Enabled = apps.Items.Count < Profile.MaxApps;
             dropApp.Enabled = apps.SelectedIndex >= 0;
             Arrange();
@@ -345,7 +424,8 @@ namespace LeiRoute
                 int x = Math.Max(0, (viewport.Width - Math.Min(viewport.Width, Px(780))) / 2);
                 sheet.SetBounds(x, viewport.AutoScrollPosition.Y, width, height);
                 int right = footer.Width - x - margin;
-                remove.SetBounds(x + margin, Px(19), Px(78), Px(38));
+                advanced.SetBounds(x + margin, Px(19), Px(104), Px(38));
+                remove.SetBounds(advanced.Right + Px(10), Px(19), Px(74), Px(38));
                 install.SetBounds(right - Px(128), Px(19), Px(128), Px(38));
                 close.SetBounds(right - Px(222), Px(19), Px(82), Px(38));
             }
@@ -363,13 +443,25 @@ namespace LeiRoute
             banner.SetBounds(margin, Px(74), content, y + Px(16));
             y = banner.Bottom + Px(22);
             int offset = Px(96), field = content - offset, origin = margin + offset;
+            if (!expanded)
+            {
+                var headers = new[] { modeKey, tunnel, source };
+                var values = new[] { modeValue, tunnelValue, clientValue };
+                for (int i = 0; i < headers.Length; ++i)
+                {
+                    int bottom = Place(headers[i], margin, y, offset);
+                    y = Math.Max(bottom, Place(values[i], origin, y, field)) + Px(13);
+                }
+                y = Place(hint, margin, y + Px(5), content);
+                return Place(note, margin, y + Px(16), content) + Px(16);
+            }
             Place(tunnel, margin, y + Px(3), offset);
             adapter.SetBounds(origin, y, field, Px(32));
             y = adapter.Bottom + Px(17);
             Place(source, margin, y + Px(8), offset);
-            int gap = Px(7), w = (field - 2 * gap) / 3;
-            for (int i = 0; i < 3; ++i)
-                modes[i].SetBounds(origin + i * (w + gap), y, i == 2 ? field - 2 * (w + gap) : w, Px(36));
+            int gap = Px(5), w = (field - 3 * gap) / 4;
+            for (int i = 0; i < 4; ++i)
+                modes[i].SetBounds(origin + i * (w + gap), y, i == 3 ? field - 3 * (w + gap) : w, Px(36));
             y = Place(hint, margin, modes[0].Bottom + Px(18), content) + Px(12);
             if (mode == Source.Process)
             {

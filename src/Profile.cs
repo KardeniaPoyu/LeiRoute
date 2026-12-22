@@ -8,7 +8,7 @@ using System.Text;
 
 namespace LeiRoute
 {
-    internal enum Source { LeiGod, Process, Addresses }
+    internal enum Source { Auto, LeiGod, Process, Addresses }
 
     // This is data only. Neither the installer nor the monitor ever starts
     // a selected program or opens a user-selected file.
@@ -22,7 +22,7 @@ namespace LeiRoute
         internal readonly int[] Ports;
         internal readonly IPAddress[] Addresses;
 
-        internal Profile() : this(Source.LeiGod, "", "", "") { }
+        internal Profile() : this(Source.Auto, "", "", "") { }
 
         internal Profile(Source mode, string adapter, string input, string ports)
         {
@@ -34,7 +34,7 @@ namespace LeiRoute
             Ports = new int[0];
             Addresses = new IPAddress[0];
 
-            if (mode == Source.LeiGod) return;
+            if (mode == Source.Auto || mode == Source.LeiGod) return;
             if (mode == Source.Process)
             {
                 Apps = input.Split(new[] {'\r', '\n'}, StringSplitOptions.RemoveEmptyEntries)

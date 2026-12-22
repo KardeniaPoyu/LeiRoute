@@ -20,9 +20,12 @@ jobs:
       - name: Compile and run offline tests
         shell: cmd
         run: call build.cmd
-      - name: Check native IPv4 routes and Windows UDP and TCP events on loopback
+      - name: Check Windows auto-detection, IPv4 routes and loopback events
         shell: cmd
-        run: build\Tests.exe --windows
+        run: |
+          "%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 /out:build\LeiRouteDemoClient.exe tests\fixtures\DemoClient.cs
+          if errorlevel 1 exit /b 1
+          build\Tests.exe --windows
       - name: Check migration, settings and uninstall on the disposable runner
         shell: pwsh
         run: ./tests/CheckSetup.ps1

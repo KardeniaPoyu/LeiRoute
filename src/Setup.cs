@@ -31,7 +31,17 @@ namespace LeiRoute {
             return new FileStream(LockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite,
                 FileShare.None, 1, FileOptions.None);
         }
-        internal static bool LegacyInstall { get { return Installed && !File.Exists(Settings); } }
+        internal static bool LegacyInstall {
+            get {
+                if (!Installed) return false;
+                if (!File.Exists(Settings)) return true;
+                try {
+                    Version running;
+                    return Version.TryParse(FileVersionInfo.GetVersionInfo(Image).FileVersion, out running) &&
+                        running < Assembly.GetExecutingAssembly().GetName().Version;
+                } catch (IOException) { return false; }
+            }
+        }
         internal static Profile Load() {
             if (!File.Exists(Settings)) return new Profile();
             if (new FileInfo(Settings).Length > 8192) throw new IOException("配置文件过大。");

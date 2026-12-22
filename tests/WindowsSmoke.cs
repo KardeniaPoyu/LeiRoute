@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace LeiRoute
 {
@@ -16,6 +18,7 @@ namespace LeiRoute
                 Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
                 throw new InvalidOperationException("Use the disposable Windows CI runner.");
             CheckLeases();
+            CheckDiscovery();
             int pid;
             using (var self = Process.GetCurrentProcess()) pid = self.Id;
             long started = DateTime.UtcNow.ToFileTimeUtc();
@@ -64,6 +67,43 @@ namespace LeiRoute
                     }
                 }
                 finally { listener.Stop(); }
+            }
+        }
+
+        static void CheckDiscovery()
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LeiRouteDemoClient.exe");
+            const string title = "LeiRoute示例游戏加速器";
+            string subkey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LeiRouteDemo-" +
+                Guid.NewGuid().ToString("N");
+            var start = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true };
+            using (var demo = Process.Start(start))
+            {
+                try
+                {
+                    if (new ClientScanner().Running().Live.ContainsKey(demo.Id))
+                        throw new Exception("Unregistered product should not be matched.");
+                    using (var key = Registry.CurrentUser.CreateSubKey(subkey))
+                    {
+                        key.SetValue("DisplayName", title);
+                        key.SetValue("InstallLocation", Path.GetDirectoryName(path));
+                        key.SetValue("DisplayIcon", "\"" + path + "\",0");
+                    }
+                    var scanner = new ClientScanner();
+                    var found = scanner.Running();
+                    if (!found.Live.ContainsKey(demo.Id) || found.Names[demo.Id] != title)
+                        throw new Exception("Did not identify the live demonstration product.");
+                    demo.Kill();
+                    demo.WaitForExit();
+                    if (scanner.Running().Live.ContainsKey(demo.Id))
+                        throw new Exception("Stopped product retained.");
+                    Console.WriteLine("Verified automatic detection of a running unlisted game accelerator fixture and exit.");
+                }
+                finally
+                {
+                    if (!demo.HasExited) demo.Kill();
+                    Registry.CurrentUser.DeleteSubKey(subkey, false);
+                }
             }
         }
 

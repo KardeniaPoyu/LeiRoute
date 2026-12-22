@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -165,6 +166,41 @@ namespace LeiRoute
             }
         }
 
+        // A renamed adapter can still have a proxy-specific driver description.
+        // A generic Wintun, TAP or WireGuard adapter is not sufficient evidence.
+        internal static bool MatchesTunnel(string alias, string description, string selected)
+        {
+            if (MatchesTunnel(alias, selected)) return true;
+            if (!String.IsNullOrEmpty(selected) || String.IsNullOrWhiteSpace(description)) return false;
+            string name = description.Trim();
+            int suffix = name.LastIndexOf(" #", StringComparison.Ordinal);
+            uint number;
+            if (suffix > 0 && UInt32.TryParse(name.Substring(suffix + 2), out number)) name = name.Substring(0, suffix);
+            if (!name.EndsWith(" Tunnel", StringComparison.OrdinalIgnoreCase)) return false;
+            return MatchesTunnel(name.Substring(0, name.Length - 7), "");
+        }
+
+        // Only offer an automatic match when the interface is up and actually
+        // has a complete IPv4 default. Re-evaluate after each proxy change.
+        internal static string[] FindTunnels(string selected)
+        {
+            var defaults = WindowsTable.DefaultAdapters();
+            var matches = new List<string>();
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up ||
+                    !MatchesTunnel(nic.Name, nic.Description, selected)) continue;
+                try
+                {
+                    var ip = nic.GetIPProperties().GetIPv4Properties();
+                    if (ip != null && defaults.Contains((uint)ip.Index) && WindowsTable.IsVirtual((uint)ip.Index))
+                        matches.Add(nic.Name);
+                }
+                catch (NetworkInformationException) { }
+            }
+            return matches.ToArray();
+        }
+
         internal struct Link
         {
             internal Kind Kind;
@@ -180,7 +216,7 @@ namespace LeiRoute
 
             // A pair of /1s (or a complete set of /2s or /3s) is a split
             // default. A single policy subnet on a tunnel is not.
-            private bool DefaultLike(Row row)
+            internal bool DefaultLike(Row row)
             {
                 if (row.Prefix == 0) return true;
                 if (row.Prefix > 3) return false;
@@ -371,6 +407,33 @@ namespace LeiRoute
                 int status = GetBestRoute2(IntPtr.Zero, 0, IntPtr.Zero, ref address, 0, out view.Best, out source);
                 if (Missing(status) || status == 1231 || status == 1232) return new View();
                 Check(status);
+                foreach (Row row in ReadRows())
+                {
+                    if (row.Prefix >= 1 && row.Prefix <= 3) view.SplitRoutes.Add(row);
+                    if (!row.Covers(ip)) continue;
+                    if (!view.Links.ContainsKey(row.Index)) view.Links[row.Index] = ReadLink(row.Luid);
+                    view.Covering.Add(row);
+                }
+                return view;
+            }
+
+            internal static HashSet<uint> DefaultAdapters()
+            {
+                var result = new HashSet<uint>();
+                var view = new View();
+                foreach (Row row in ReadRows())
+                {
+                    if (row.Family != 2 || row.Valid == 0) continue;
+                    if (row.Prefix == 0) result.Add(row.Index);
+                    else if (row.Prefix <= 3) view.SplitRoutes.Add(row);
+                }
+                foreach (Row row in view.SplitRoutes)
+                    if (!result.Contains(row.Index) && view.DefaultLike(row)) result.Add(row.Index);
+                return result;
+            }
+
+            static IEnumerable<Row> ReadRows()
+            {
                 IntPtr buffer;
                 Check(GetIpForwardTable2(2, out buffer));
                 try
@@ -381,15 +444,10 @@ namespace LeiRoute
                     {
                         // MIB_IPFORWARD_TABLE2.Table starts at the 8-byte aligned offset.
                         IntPtr entry = IntPtr.Add(buffer, checked(8 + i * stride));
-                        Row row = (Row)Marshal.PtrToStructure(entry, typeof(Row));
-                        if (row.Prefix >= 1 && row.Prefix <= 3) view.SplitRoutes.Add(row);
-                        if (!row.Covers(ip)) continue;
-                        if (!view.Links.ContainsKey(row.Index)) view.Links[row.Index] = ReadLink(row.Luid);
-                        view.Covering.Add(row);
+                        yield return (Row)Marshal.PtrToStructure(entry, typeof(Row));
                     }
                 }
                 finally { FreeMibTable(buffer); }
-                return view;
             }
 
             public bool Find(Row key, out Row row)

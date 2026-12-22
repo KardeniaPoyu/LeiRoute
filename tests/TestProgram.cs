@@ -13,6 +13,8 @@ namespace LeiRoute {
             Console.WriteLine("Route tests passed");
             ProfileTests.Run();
             Console.WriteLine("Profile and activity tests passed");
+            DiscoveryTests.Run();
+            Console.WriteLine("Automatic discovery tests passed");
         }
     }
 }

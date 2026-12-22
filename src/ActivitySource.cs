@@ -8,8 +8,8 @@ using System.Net;
 
 namespace LeiRoute
 {
-    // Only the opt-in process profile consumes send events. The selection is
-    // an exact local executable path, never a substring or a command to run.
+    // PID selection comes from the verified accelerator list or the exact
+    // executable paths selected by the user. No executable is started.
     internal sealed class ActivitySource : IDisposable
     {
         readonly Profile profile;
@@ -22,6 +22,12 @@ namespace LeiRoute
         }
 
         internal IPAddress[] Read(out string state)
+        {
+            string ignored;
+            return Read(Selected(), null, out state, out ignored);
+        }
+
+        internal Dictionary<int, long> Selected()
         {
             var live = new Dictionary<int, long>();
             int desktop;
@@ -42,6 +48,14 @@ namespace LeiRoute
                     catch (Win32Exception) { }
                 }
             }
+            return live;
+        }
+
+        internal IPAddress[] Read(Dictionary<int, long> live, Dictionary<int, string> clients,
+            out string state, out string active)
+        {
+            active = "";
+            if (events != null && events.Ended) Dispose();
             window.Allow(live);
             if (live.Count == 0)
             {
@@ -49,7 +63,6 @@ namespace LeiRoute
                 state = "NoProcess";
                 return new IPAddress[0];
             }
-            if (events != null && events.Ended) Dispose();
             if (events == null)
             {
                 try { events = new NetworkEvents(profile.Ports.Length > 0, window.Matches, window.Observe); }
@@ -59,12 +72,13 @@ namespace LeiRoute
                     return new IPAddress[0];
                 }
             }
-            return window.Snapshot(DateTime.UtcNow.ToFileTimeUtc(), out state);
+            return window.Snapshot(DateTime.UtcNow.ToFileTimeUtc(), clients, out state, out active);
         }
 
         public void Dispose()
         {
             if (events != null) { events.Dispose(); events = null; }
+            window.Allow(new Dictionary<int, long>());
         }
     }
 
@@ -155,7 +169,15 @@ namespace LeiRoute
 
         internal IPAddress[] Snapshot(long now, out string state)
         {
+            string ignored;
+            return Snapshot(now, null, out state, out ignored);
+        }
+
+        internal IPAddress[] Snapshot(long now, Dictionary<int, string> clients, out string state, out string label)
+        {
+            label = "";
             var active = new HashSet<uint>();
+            var products = new HashSet<string>();
             lock (entries)
             {
                 foreach (var pair in entries.ToArray())
@@ -163,8 +185,23 @@ namespace LeiRoute
                     var value = pair.Value;
                     if (value.Last < now - Hold * Second || value.Last > now + 2 * Second)
                         entries.Remove(pair.Key);
-                    else if (value.Confirmed) active.Add(pair.Key.Ip);
+                    else if (value.Confirmed)
+                    {
+                        if (clients != null)
+                        {
+                            string name;
+                            if (!clients.TryGetValue(pair.Key.Pid, out name)) continue;
+                            products.Add(name);
+                        }
+                        active.Add(pair.Key.Ip);
+                    }
                 }
+                if (products.Count > 1)
+                {
+                    state = "Multiple";
+                    return new IPAddress[0];
+                }
+                if (products.Count == 1) label = products.Single();
                 if (saturatedUntil > now || active.Count > Profile.MaxTargets)
                 {
                     state = "Overflow";

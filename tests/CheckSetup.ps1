@@ -44,7 +44,7 @@ $action = New-ScheduledTaskAction -Execute $agent -Argument '--monitor'
 $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $legacy -Action $action -Principal $principal | Out-Null
 
-Invoke-LeiRouteSetup 'install' "LeiRoute/1`nLeiGod`n`n`n`n"
+Invoke-LeiRouteSetup 'install' "LeiRoute/1`nAuto`n`n`n`n"
 if (Get-ScheduledTask -TaskName $legacy -ErrorAction SilentlyContinue) { throw 'Legacy task still registered' }
 $job = Get-ScheduledTask -TaskName 'LeiRoute'
 if ($job.Actions.Count -ne 1 -or $job.Actions[0].Execute -ne $agent -or $job.Actions[0].Arguments -ne '--monitor' -or
@@ -52,6 +52,8 @@ if ($job.Actions.Count -ne 1 -or $job.Actions[0].Execute -ne $agent -or $job.Act
     throw 'Unexpected logon task'
 }
 Write-Output 'Verified migration and logon task.'
+Assert-LeiRouteState 'NoTunnel'
+Invoke-LeiRouteSetup 'install' "LeiRoute/1`nLeiGod`n`n`n`n"
 Assert-LeiRouteState 'Idle'
 Invoke-LeiRouteSetup 'install' "LeiRoute/1`nProcess`nSample-TUN`n`n`nC:\Test\NoRunningBooster.exe"
 if (!(Test-Path -LiteralPath (Join-Path $root 'profile.txt'))) { throw 'Missing saved profile' }

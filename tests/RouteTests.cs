@@ -155,6 +155,35 @@ namespace LeiRoute
                 Require(route.Sync(A, false) == "Waiting" && t.Adds == 0, "no physical network");
             TestTunnels();
             TestPool();
+            TestAutomaticTransitions();
+        }
+
+        static void TestAutomaticTransitions()
+        {
+            var t = new FakeTable();
+            int bindings = 0;
+            var client = new ClientSet { HasLeiGod = true };
+            var first = new Discovery(new[] { "neko-tun" }, client, Source.Auto);
+            var next = new Discovery(new[] { "Mihomo" }, client, Source.Auto);
+            var none = new Discovery(new string[0], client, Source.Auto);
+            var two = new Discovery(new[] { "A", "B" }, client, Source.Auto);
+            var stopped = new Discovery(new[] { "Mihomo" }, new ClientSet(), Source.Auto);
+            using (var monitor = new RouteMonitor(new Profile(), name => {
+                ++bindings;
+                return new RoutePool(() => new Route(t));
+            }))
+            {
+                Require(monitor.Poll(none, () => A) == "NoTunnel" && t.Adds == 0, "waiting for proxy");
+                Require(monitor.Poll(first, () => null) == "Idle", "waiting for acceleration");
+                Require(monitor.Poll(first, () => A) == "Active" && bindings == 1, "auto first node");
+                Require(monitor.Poll(first, () => B) == "Active" && t.Deletes == 1 && bindings == 1, "auto switch");
+                Require(monitor.Poll(next, () => B) == "Active" && t.Deletes == 2 && bindings == 2, "proxy replaced");
+                Require(monitor.Poll(two, () => A) == "ManyTunnels" && t.Rows.Count == 2, "two default tunnels");
+                Require(monitor.Poll(next, () => A) == "Active", "proxy recovered");
+                Require(monitor.Poll(stopped, () => A) == "NoClient" && t.Rows.Count == 2, "stopped client");
+                Require(monitor.Poll(next, () => A) == "Active", "client returned");
+                Require(monitor.Poll(none, () => A) == "NoTunnel" && t.Adds == t.Deletes, "proxy disabled");
+            }
         }
 
         static void TestTunnels()
