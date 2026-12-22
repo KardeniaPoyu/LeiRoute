@@ -6,14 +6,16 @@ using System.Threading;
 
 namespace LeiRoute
 {
-    // Elevated CI check using only the test program and localhost. The event
-    // source runs without the route manager so it cannot write any route.
+    // The event test uses only localhost. The independent IP Helper test
+    // exercises two documentation-only addresses on the disposable CI VM.
     internal static class WindowsSmoke
     {
         internal static void Run()
         {
-            if (!Setup.Elevated || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
+            if (!Setup.Elevated || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+                Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
                 throw new InvalidOperationException("Use the disposable Windows CI runner.");
+            CheckLeases();
             int pid;
             using (var self = Process.GetCurrentProcess()) pid = self.Id;
             long started = DateTime.UtcNow.ToFileTimeUtc();
@@ -63,6 +65,55 @@ namespace LeiRoute
                 }
                 finally { listener.Stop(); }
             }
+        }
+
+        static void CheckLeases()
+        {
+            var native = new Route.WindowsTable("");
+            var created = new System.Collections.Generic.List<Route.Row>();
+            try
+            {
+                foreach (var text in new[] { "192.0.2.219", "203.0.113.222" })
+                {
+                    uint ip = BitConverter.ToUInt32(IPAddress.Parse(text).GetAddressBytes(), 0);
+                    var path = native.Read(ip).Best;
+                    if (path.Index == 0 || path.Gateway == 0 || path.Prefix != 0)
+                        throw new Exception("Expected a normal gateway for TEST-NET on the runner.");
+                    var lease = Route.Lease(path, ip);
+                    native.Create(lease);
+                    created.Add(lease);
+                }
+                foreach (var lease in created)
+                {
+                    Route.Row current;
+                    if (!native.Find(lease, out current) || !Route.IsLease(lease, current) ||
+                        !Route.IsLease(lease, native.Read(lease.Destination).Best))
+                        throw new Exception("Native lease identity mismatch.");
+                    current.Valid = current.Preferred = 60;
+                    native.Renew(current);
+                    if (!native.Find(lease, out current) || current.Valid > 60)
+                        throw new Exception("Native lifetime did not change.");
+                    current.Valid = current.Preferred = Route.LeaseSeconds;
+                    native.Renew(current);
+                    if (!native.Find(lease, out current) || current.Valid <= 60 || !Route.IsLease(lease, current))
+                        throw new Exception("Native renewal failed.");
+                }
+            }
+            finally
+            {
+                foreach (var lease in created)
+                {
+                    Route.Row current;
+                    if (native.Find(lease, out current) && Route.IsLease(lease, current))
+                        native.Delete(current);
+                }
+            }
+            foreach (var lease in created)
+            {
+                Route.Row current;
+                if (native.Find(lease, out current)) throw new Exception("Failed to release TEST-NET lease.");
+            }
+            Console.WriteLine("Verified creation, selection, renewal and cleanup of two native IPv4 host routes.");
         }
     }
 }

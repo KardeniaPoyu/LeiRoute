@@ -76,12 +76,7 @@ namespace LeiRoute
             // Create-only: an entry added concurrently must never be replaced.
             // Use a per-entry metric as an additional identity check. A /32 still
             // wins against the /0 irrespective of the default route's metric.
-            Row lease = new Row {
-                Luid = path.Luid, Index = path.Index, Family = 2, Destination = ip,
-                Prefix = 32, HopFamily = 2, Gateway = path.Gateway, SitePrefix = 32,
-                Valid = LeaseSeconds, Preferred = LeaseSeconds, Protocol = NetMgmt,
-                Metric = 2000u + (uint)(Guid.NewGuid().GetHashCode() & 4095)
-            };
+            Row lease = Lease(path, ip);
             table.Create(lease);
             owned = lease;
             renewed.Restart();
@@ -93,9 +88,24 @@ namespace LeiRoute
             return "Active";
         }
 
+        internal static Row Lease(Row path, uint ip)
+        {
+            return new Row {
+                Luid = path.Luid, Index = path.Index, Family = 2, Destination = ip,
+                Prefix = 32, HopFamily = 2, Gateway = path.Gateway, SitePrefix = 32,
+                Valid = LeaseSeconds, Preferred = LeaseSeconds, Protocol = NetMgmt,
+                Metric = 2000u + (uint)(Guid.NewGuid().GetHashCode() & 4095)
+            };
+        }
+
         private bool IsOurs(Row r)
         {
-            return owned.HasValue && r.SameKey(owned.Value) && r.Metric == owned.Value.Metric
+            return owned.HasValue && IsLease(owned.Value, r);
+        }
+
+        internal static bool IsLease(Row expected, Row r)
+        {
+            return r.SameKey(expected) && r.Metric == expected.Metric
                 && r.Valid <= LeaseSeconds && r.Preferred <= LeaseSeconds && r.Protocol == NetMgmt
                 && r.Immortal == 0 && r.Publish == 0 && r.Loopback == 0 && r.Autoconfigure == 0;
         }
@@ -274,7 +284,7 @@ namespace LeiRoute
             }
         }
 
-        private sealed class WindowsTable : ITable
+        internal sealed class WindowsTable : ITable
         {
             private readonly string adapter;
             internal WindowsTable(string adapter) { this.adapter = adapter; }

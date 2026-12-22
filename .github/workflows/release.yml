@@ -20,7 +20,7 @@ jobs:
       - name: Compile and run offline tests
         shell: cmd
         run: call build.cmd
-      - name: Check Windows UDP and TCP events on loopback
+      - name: Check native IPv4 routes and Windows UDP and TCP events on loopback
         shell: cmd
         run: build\Tests.exe --windows
       - name: Check migration, settings and uninstall on the disposable runner
