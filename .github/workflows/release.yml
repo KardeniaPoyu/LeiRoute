@@ -1,0 +1,32 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    paths: [VERSION, '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Compile and run offline tests
+        shell: cmd
+        run: call build.cmd
+      - name: Publish Windows x64 executable and checksum
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION' }
+          $hash = (Get-FileHash build/LeiRoute.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  LeiRoute.exe" | Set-Content -Encoding ascii build/LeiRoute.exe.sha256
+          $notes = "Windows 10/11 x64 · .NET Framework 4.8。下载 LeiRoute.exe，点击「安装并启用」。该版本未签名。请在雷神中选择 VALORANT 区服并开始加速，保持 NekoBox TUN 开启。"
+          gh release create "v$version" build/LeiRoute.exe build/LeiRoute.exe.sha256 LICENSE --target $env:GITHUB_SHA --title "LeiRoute v$version" --notes $notes

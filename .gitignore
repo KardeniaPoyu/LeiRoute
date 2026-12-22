@@ -1,0 +1,6 @@
+/build/
+*.user
+*.log
+*.pdb
+.vs/
+Thumbs.db
